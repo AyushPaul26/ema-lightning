@@ -5,6 +5,9 @@ Entries that change how text is read or alter a default carry a **Breaking** or
 
 ## Unreleased
 
+- **Behavior:** when retrying after a text limit, prefer not to split after a
+  period that normalizer-tr recognizes as part of an abbreviation, such as `Dr.`.
+
 - **Breaking:** the minimum dependencies are raised to `torch>=2.6` and
   `normalizer-tr>=0.8`. Older PyTorch releases allow arbitrary code execution
   through `torch.load(..., weights_only=True)` (CVE-2025-32434), which the

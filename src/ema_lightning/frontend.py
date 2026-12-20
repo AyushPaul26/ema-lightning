@@ -39,7 +39,7 @@ class Frontend:
         except Exception as error:  # invalid input or a resource limit: keep the words rather than lose the sentence
             words = text.split()
             if getattr(error, "code", None) == "limit_exceeded" and len(words) > 1:
-                half = halve(words)
+                half = halve(words, self.normalizer)
                 return f"{self.spoken(' '.join(words[:half]))} {self.spoken(' '.join(words[half:]))}"
             log.warning("normalizer-tr failed on %d words, keeping the text as written: %r", len(words), error)
             return text
@@ -54,18 +54,38 @@ class Frontend:
         return re.sub(r"\s+", " ", "".join(out)).strip()
 
 
-def halve(words):
-    """Where to cut a word list in two: after the sentence end nearest the middle, else at the middle.
+def halve(words, normalizer=None):
+    """Prefer a nearby sentence end, but keep dotted abbreviations with the next word."""
+    normalizer = Normalizer() if normalizer is None else normalizer
+    abbreviations = {}
 
-    A cut inside a phrase can change how it is read ("10 kg" read alone is "on kg", not "on kilogram").
-    """
+    def ends_abbreviation(word):
+        if not word.endswith("."):
+            return False
+        if word not in abbreviations:
+            try:
+                result = normalizer.normalize(word, ambiguity_policy=POLICY)
+            except Exception:  # keep the old split fallback if the probe fails
+                abbreviations[word] = False
+            else:
+                end = len(word.encode("utf-8"))
+                abbreviations[word] = any(
+                    part.kind == "abbreviation" and part.end_byte == end
+                    for part in getattr(result, "segments", ())
+                )
+        return abbreviations[word]
+
     middle = len(words) // 2
     reach = max(1, len(words) // 4)
+    fallback = None
     for offset in range(reach + 1):
         for i in (middle - offset, middle + offset):
-            if 0 < i < len(words) and words[i - 1].endswith(SENTENCE_END):
-                return i
-    return middle
+            if 0 < i < len(words) and not ends_abbreviation(words[i - 1]):
+                if fallback is None:
+                    fallback = i
+                if words[i - 1].endswith(SENTENCE_END):
+                    return i
+    return middle if fallback is None else fallback
 
 
 def blocks(text):

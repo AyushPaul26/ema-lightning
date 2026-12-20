@@ -122,3 +122,31 @@ def test_reads_numbers_and_notation_aloud(text, spoken):
 def test_fallback_leaves_no_digit_unread():
     out = Frontend(VOCAB)("Saat 25:70, 40.03.2026, IV. Murat, 10-15 kişi, 3. kat, x² ve 🫠")
     assert out and not any(ch.isdigit() for ch in out)
+
+
+def test_retry_split_avoids_periods_consumed_by_abbreviations():
+    assert halve("O gün Dr. Selin geldi. Sonra herkes gitti.".split()) == 5
+    assert halve("Yeni bir Doç. Işık toplantıya geldi".split()) == 2
+    assert halve("Dr. Selin".split()) == 1
+    assert halve("Geldi Bu. Yeni konu".split()) == 2
+
+
+def test_retry_keeps_title_with_name_and_leaves_normalizer_in_charge():
+    class Limited:
+        def __init__(self, normalizer):
+            self.normalizer = normalizer
+            self.calls = []
+
+        def normalize(self, text, **kwargs):
+            self.calls.append(text)
+            if len(text.split()) > 5:
+                error = RuntimeError("limit")
+                error.code = "limit_exceeded"
+                raise error
+            return self.normalizer.normalize(text, **kwargs)
+
+    frontend = Frontend(VOCAB)
+    frontend.normalizer = Limited(frontend.normalizer)
+    assert frontend("O gün Dr. Selin geldi. Sonra herkes gitti.") == "o gün doktor selin geldi. sonra herkes gitti."
+    assert "O gün Dr. Selin geldi." in frontend.normalizer.calls
+    assert "O gün Dr." not in frontend.normalizer.calls
